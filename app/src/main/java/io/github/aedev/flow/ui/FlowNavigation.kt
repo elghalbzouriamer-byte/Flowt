@@ -1,5 +1,8 @@
 package io.github.aedev.flow.ui
 
+import io.github.aedev.flow.MainActivity
+import io.github.aedev.flow.AppScreen
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
@@ -293,6 +296,7 @@ fun NavGraphBuilder.flowAppGraph(
             ),
     ) { entry ->
         val depth = entry.arguments?.getInt(SEARCH_DEPTH_ARG) ?: 1
+        val ownScreen = (LocalContext.current as? MainActivity)?.screen ?: AppScreen.HOME
         // Search owns the whole screen, the way YouTube's does.
         SearchScreen(
             onNewSearch = { query, filters ->
@@ -314,7 +318,8 @@ fun NavGraphBuilder.flowAppGraph(
             },
             onBack = {
                 // As the opening tab Search has nothing under it, and Home may be hidden (#1697).
-                if (navController.previousBackStackEntry != null) {
+                // In SearchActivity, popping the last page closes the Activity.
+                if (navController.previousBackStackEntry != null || ownScreen != AppScreen.HOME) {
                     navController.popBackStack()
                 } else {
                     navController.navigateToTab(searchExitTab(), defaultStartRoute)

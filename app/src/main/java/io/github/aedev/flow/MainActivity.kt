@@ -66,7 +66,10 @@ import javax.inject.Inject
 private const val PORTRAIT_REEL_ASPECT_RATIO = 9f / 16f
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
+    /** The screen this Activity class stands for, so that outside tools can tell them apart. */
+    internal open val screen: AppScreen get() = AppScreen.HOME
+
     private val links = IncomingLinks()
     private val hardwareKeyboard = HardwareKeyboardState()
 
@@ -162,6 +165,7 @@ class MainActivity : ComponentActivity() {
         splashController.install(installSplashScreen())
 
         super.onCreate(savedInstanceState)
+        aliveScreens++
         DiscordPresenceRuntime.attachActivity(this)
 
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
@@ -219,6 +223,8 @@ class MainActivity : ComponentActivity() {
 
         incomingIntents.handleWhenUnlocked(intent, isRestoringState = incomingIntents.isRestoring(savedInstanceState))
 
+        if (savedInstanceState == null) openScreenRoute(intent)
+
         // Read now, alongside the rest of startup, so the theme is usually known by the first composition.
         val storedTheme = MutableStateFlow<ThemeSettings?>(null)
         lifecycleScope.launch { dataManager.themeSettings(appFontPreferences).collect { storedTheme.value = it } }
@@ -244,6 +250,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        startedScreens++
         DiscordPresenceRuntime.setAppForeground(true)
         LinkedSyncWorker.syncOnOpen(this)
     }
@@ -251,6 +258,11 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         videoLifecycleLog("onDestroy")
         DiscordPresenceRuntime.detachActivity(this)
+        // Another screen still uses the shared player: leave it alone.
+        if (--aliveScreens > 0) {
+            super.onDestroy()
+            return
+        }
         val playerManager =
             io.github.aedev.flow.player.EnhancedPlayerManager
                 .getInstance()
@@ -283,11 +295,18 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         incomingIntents.handleWhenUnlocked(intent, isRestoringState = false)
+        openScreenRoute(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         incomingIntents.saveState(outState)
+    }
+
+    /** Opens the route another screen handed over, only if it belongs to this screen. */
+    private fun openScreenRoute(intent: Intent) {
+        val route = intent.getStringExtra(EXTRA_SCREEN_ROUTE) ?: return
+        if (AppScreen.of(route) == screen) links.openRoute(route)
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -422,6 +441,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        startedScreens--
+        // Covered by another of our screens: the app has not gone to the background.
+        if (startedScreens > 0) {
+            super.onStop()
+            return
+        }
         DiscordPresenceRuntime.setAppForeground(false)
         super.onStop()
         FlowCrashHandler.recordPhase(
@@ -617,6 +642,10 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_SCREEN_ROUTE = "io.github.aedev.flow.extra.SCREEN_ROUTE"
+        private var startedScreens = 0
+        private var aliveScreens = 0
+
         const val EXTRA_BENCHMARK_BYPASS_ONBOARDING = "io.github.aedev.flow.extra.BENCHMARK_BYPASS_ONBOARDING"
     }
 }
