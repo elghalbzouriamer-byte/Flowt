@@ -26,6 +26,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import io.github.aedev.flow.AppScreen
 import io.github.aedev.flow.MainActivity
 import io.github.aedev.flow.data.local.NavBarLook
 import io.github.aedev.flow.data.local.NavBarScroll
@@ -138,7 +139,15 @@ fun FlowApp(
     )
     val navigationTabs = remember(navTabOrder, navigationVisibility) { visibleFlowTabs(navTabOrder, navigationVisibility) }
     val defaultTab = resolveDefaultFlowTab(defaultNavTabIndex, navTabOrder, navigationVisibility)
-    val defaultStartRoute = defaultTab.route
+    val screen = (activity as? MainActivity)?.screen ?: AppScreen.HOME
+    val isHomeScreen = screen == AppScreen.HOME
+    // MainActivity never opens on a page that has an Activity of its own, or blocking that one would do nothing.
+    val defaultStartRoute =
+        when {
+            !isHomeScreen -> screen.startRoute
+            AppScreen.of(defaultTab.route) == null -> defaultTab.route
+            else -> AppScreen.HOME.startRoute
+        }
     val currentNavigationTabs by rememberUpdatedState(navigationTabs)
     val lowRamDevice = remember(context) { context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true }
     val reducedNavMotion by rememberUpdatedState(lowRamDevice || rememberPowerSaveMode())
@@ -194,7 +203,7 @@ fun FlowApp(
     FlowAppSideEffects(
         snackbarHostState = snackbarHostState,
         sleepTimerCloseAppOnExpiry = sleepTimerCloseAppOnExpiry,
-        subscriptionRefreshOnStartup = subscriptionRefreshOnStartup,
+        subscriptionRefreshOnStartup = subscriptionRefreshOnStartup && isHomeScreen,
     )
 
     HandleIncomingVideo(
@@ -222,9 +231,11 @@ fun FlowApp(
         navController = navController,
         currentRoute = currentRoute,
         defaultTab = defaultTab,
-        isHomeNavigationEnabled = navigationVisibility.home,
+        isHomeNavigationEnabled = navigationVisibility.home || !isHomeScreen,
         needsOnboarding = needsOnboarding,
     )
+
+    ScreenActivityRouter(navController, activity)
 
     val navScrollState =
         rememberFlowNavigationScrollState(
@@ -581,7 +592,7 @@ fun FlowApp(
                     },
         )
 
-        UpdateLaunchEffect(needsOnboarding = needsOnboarding) {
+        UpdateLaunchEffect(needsOnboarding = needsOnboarding.takeIf { isHomeScreen }) {
             navController.navigate(UPDATE_ROUTE) { launchSingleTop = true }
         }
         TimesUpLaunchEffect(enabled = needsOnboarding == false && !isInPipMode) {
@@ -590,7 +601,7 @@ fun FlowApp(
         }
 
         DonationPromptHost(
-            enabled = needsOnboarding == false && !isInPipMode && !playerVisible,
+            enabled = isHomeScreen && needsOnboarding == false && !isInPipMode && !playerVisible,
             onNavigateToDonations = { navController.navigate("donations") },
         )
     }
